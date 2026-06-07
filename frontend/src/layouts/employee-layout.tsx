@@ -1,6 +1,6 @@
 import { Navigate, Outlet } from "react-router-dom"
 import { useAuth } from "@/contexts/auth-context"
-import { EmployeeNavbar } from "@/components/layout/employee-navbar"
+import { EmployeeSidebar } from "@/components/layout/employee-sidebar"
 
 export function EmployeeLayout() {
   const { user, loading } = useAuth()
@@ -17,12 +17,14 @@ export function EmployeeLayout() {
 
   return (
     <div
-      className="min-h-screen flex flex-col bg-[#f6f4ef]"
+      className="flex h-screen overflow-hidden bg-[#f6f4ef]"
       style={{ "--accent-primary": "#3B82F6", "--accent-dark": "#2563EB", "--accent-tint": "#EFF6FF" } as React.CSSProperties}
     >
-      <EmployeeNavbar user={user} />
-      <main className="container mx-auto px-4 max-w-6xl pt-20 pb-6">
-        <Outlet />
+      <EmployeeSidebar user={user} />
+      <main className="flex-1 overflow-y-auto h-screen">
+        <div className="p-6 max-w-[1200px] mx-auto">
+          <Outlet />
+        </div>
       </main>
     </div>
   )

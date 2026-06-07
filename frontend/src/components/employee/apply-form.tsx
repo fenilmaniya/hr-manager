@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react"
+import { parseISO, format } from "date-fns"
 import { Link } from "react-router-dom"
 import { useAuth } from "@/contexts/auth-context"
 import { useLeaveBalances } from "@/hooks/use-leave-balances"
@@ -8,6 +9,7 @@ import { useCreateLeaveRequest } from "@/hooks/use-create-leave-request"
 import { computeLeaveDays } from "@/utils/working-days"
 import Button from "@/components/ui/button"
 import Spinner from "@/components/ui/spinner"
+import { DateRangePicker } from "@/components/ui/date-range-picker"
 
 export default function ApplyForm() {
   const { user } = useAuth()
@@ -16,10 +18,12 @@ export default function ApplyForm() {
   const [endDate, setEndDate] = useState("")
   const [startHalf, setStartHalf] = useState(false)
   const [endHalf, setEndHalf] = useState(false)
+  const [startHalfPeriod, setStartHalfPeriod] = useState<"first" | "second">("first")
+  const [endHalfPeriod, setEndHalfPeriod] = useState<"first" | "second">("first")
   const [reason, setReason] = useState("")
   const [success, setSuccess] = useState(false)
 
-  const year = startDate ? new Date(startDate).getFullYear() : new Date().getFullYear()
+  const year = startDate ? parseISO(startDate).getFullYear() : new Date().getFullYear()
   const { data: leaveTypes = [] } = useLeaveTypes()
   const { data: balances = [] } = useLeaveBalances(year)
   const { data: holidayDates = [] } = useHolidayDates(user?.regionId, year)
@@ -27,14 +31,13 @@ export default function ApplyForm() {
 
   const isSingleDay = !!startDate && startDate === endDate
 
-  // Reset half flags that no longer apply when the range changes.
   useEffect(() => {
-    if (isSingleDay) setEndHalf(false)
+    if (isSingleDay) { setEndHalf(false); setEndHalfPeriod("first") }
   }, [isSingleDay])
 
   const daysCount = useMemo(() => {
     if (!startDate || !endDate) return 0
-    const s = new Date(startDate), e = new Date(endDate)
+    const s = parseISO(startDate), e = parseISO(endDate)
     if (e < s) return 0
     return computeLeaveDays(s, e, holidayDates, startHalf, endHalf)
   }, [startDate, endDate, holidayDates, startHalf, endHalf])
@@ -49,14 +52,21 @@ export default function ApplyForm() {
 
   function resetForm() {
     setLeaveTypeId(""); setStartDate(""); setEndDate("")
-    setStartHalf(false); setEndHalf(false); setReason("")
+    setStartHalf(false); setEndHalf(false)
+    setStartHalfPeriod("first"); setEndHalfPeriod("first")
+    setReason("")
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     createRequest.reset()
     createRequest.mutate(
-      { leaveTypeId, startDate, endDate, reason: reason || undefined, startHalf, endHalf },
+      {
+        leaveTypeId, startDate, endDate, reason: reason || undefined,
+        startHalf, endHalf,
+        startHalfPeriod: startHalf ? startHalfPeriod : undefined,
+        endHalfPeriod: endHalf ? endHalfPeriod : undefined,
+      },
       { onSuccess: () => setSuccess(true) },
     )
   }
@@ -90,17 +100,14 @@ export default function ApplyForm() {
       </div>
 
       {/* Date Range */}
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
-          <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} required
-            className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]" />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">End Date</label>
-          <input type="date" value={endDate} min={startDate} onChange={e => setEndDate(e.target.value)} required
-            className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]" />
-        </div>
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-2">Date Range</label>
+        <DateRangePicker
+          startDate={startDate}
+          endDate={endDate}
+          onChange={(s, e) => { setStartDate(s); setEndDate(e) }}
+          minDate={format(new Date(), "yyyy-MM-dd")}
+        />
       </div>
 
       {/* Half-day options */}
@@ -109,28 +116,49 @@ export default function ApplyForm() {
           {isSingleDay ? (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Duration</label>
-              <select value={startHalf ? "half" : "full"} onChange={e => setStartHalf(e.target.value === "half")}
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]">
+              <select
+                value={startHalf ? startHalfPeriod : "full"}
+                onChange={e => {
+                  if (e.target.value === "full") { setStartHalf(false) }
+                  else { setStartHalf(true); setStartHalfPeriod(e.target.value as "first" | "second") }
+                }}
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
+              >
                 <option value="full">Full day</option>
-                <option value="half">Half day (½)</option>
+                <option value="first">First half (AM)</option>
+                <option value="second">Second half (PM)</option>
               </select>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">First day</label>
-                <select value={startHalf ? "half" : "full"} onChange={e => setStartHalf(e.target.value === "half")}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]">
+                <select
+                  value={startHalf ? startHalfPeriod : "full"}
+                  onChange={e => {
+                    if (e.target.value === "full") { setStartHalf(false) }
+                    else { setStartHalf(true); setStartHalfPeriod(e.target.value as "first" | "second") }
+                  }}
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
+                >
                   <option value="full">Full day</option>
-                  <option value="half">Half day (½)</option>
+                  <option value="first">First half (AM)</option>
+                  <option value="second">Second half (PM)</option>
                 </select>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Last day</label>
-                <select value={endHalf ? "half" : "full"} onChange={e => setEndHalf(e.target.value === "half")}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]">
+                <select
+                  value={endHalf ? endHalfPeriod : "full"}
+                  onChange={e => {
+                    if (e.target.value === "full") { setEndHalf(false) }
+                    else { setEndHalf(true); setEndHalfPeriod(e.target.value as "first" | "second") }
+                  }}
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
+                >
                   <option value="full">Full day</option>
-                  <option value="half">Half day (½)</option>
+                  <option value="first">First half (AM)</option>
+                  <option value="second">Second half (PM)</option>
                 </select>
               </div>
             </div>

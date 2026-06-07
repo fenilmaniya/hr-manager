@@ -13,6 +13,7 @@ export interface FirestoreUser {
   avatarColor: string
   status: "active" | "inactive"
   createdAt: FirebaseFirestore.Timestamp
+  csvAutoCreated?: boolean
 }
 
 export async function getUserById(

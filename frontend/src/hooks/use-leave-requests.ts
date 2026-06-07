@@ -10,6 +10,8 @@ export interface LeaveRequestRow {
   totalDays: number
   startHalf?: boolean
   endHalf?: boolean
+  startHalfPeriod?: "first" | "second"
+  endHalfPeriod?: "first" | "second"
   status: "pending" | "approved" | "rejected" | "cancelled"
   reason?: string
   appliedAt: { _seconds: number } | string

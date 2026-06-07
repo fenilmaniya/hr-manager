@@ -9,6 +9,8 @@ interface CreateLeaveRequestInput {
   reason?: string
   startHalf?: boolean
   endHalf?: boolean
+  startHalfPeriod?: "first" | "second"
+  endHalfPeriod?: "first" | "second"
 }
 
 export function useCreateLeaveRequest() {

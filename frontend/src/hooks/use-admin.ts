@@ -12,6 +12,8 @@ export interface AdminStats {
 export interface OrgLeave {
   id: string; userId: string; userName: string; avatarColor: string
   departmentId?: string; leaveTypeName: string; startDate: string; endDate: string
+  startHalf?: boolean; endHalf?: boolean
+  startHalfPeriod?: "first" | "second"; endHalfPeriod?: "first" | "second"
 }
 
 export interface OrgHoliday { date: string; name: string; regionId: string; regionName: string }
@@ -64,7 +66,10 @@ export function useDepartments() {
 export interface AdminLeaveRequest {
   id: string; userId: string; userName: string; avatarColor: string; email: string
   departmentName?: string; leaveTypeId: string; leaveTypeName: string
-  startDate: string; endDate: string; totalDays: number; reason?: string
+  startDate: string; endDate: string; totalDays: number
+  startHalf?: boolean; endHalf?: boolean
+  startHalfPeriod?: "first" | "second"; endHalfPeriod?: "first" | "second"
+  reason?: string
   status: "pending"|"approved"|"rejected"|"cancelled"
   managerComment?: string; appliedAt: unknown; updatedAt: unknown
   approvedBy?: string; approvedByName?: string
@@ -114,6 +119,34 @@ export function useOverrideReject() {
       queryClient.invalidateQueries({ queryKey: ["admin-leave-requests", user?.companyId] })
       queryClient.invalidateQueries({ queryKey: ["admin-stats", user?.companyId] })
       queryClient.invalidateQueries({ queryKey: ["pending-count", user?.companyId] })
+    },
+  })
+}
+
+export interface CompanySettings {
+  workStartHour: number
+  workEndHour: number
+  timezone: string
+}
+
+export function useCompanySettings() {
+  const { user } = useAuth()
+  return useQuery<CompanySettings>({
+    queryKey: ["company-settings", user?.companyId],
+    queryFn: () => apiGet<CompanySettings>("/api/admin/settings"),
+    enabled: !!user,
+    staleTime: 300_000,
+  })
+}
+
+export function useUpdateCompanySettings() {
+  const queryClient = useQueryClient()
+  const { user } = useAuth()
+  return useMutation({
+    mutationFn: (data: Partial<CompanySettings>) =>
+      apiPatch<void>("/api/admin/settings", data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["company-settings", user?.companyId] })
     },
   })
 }

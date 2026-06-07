@@ -11,7 +11,10 @@ const router = Router()
 router.get("/", authenticate, async (req, res) => {
   const { uid, companyId } = req.user
   const notifications = await getNotificationsForUser(companyId, uid, 50)
-  res.json(notifications)
+  res.json(notifications.map(n => ({
+    ...n,
+    createdAt: n.createdAt?.toDate?.()?.toISOString() ?? null,
+  })))
 })
 
 router.get("/unread-count", authenticate, async (req, res) => {

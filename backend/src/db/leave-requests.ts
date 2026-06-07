@@ -14,6 +14,8 @@ export interface FirestoreLeaveRequest {
   totalDays: number
   startHalf?: boolean
   endHalf?: boolean
+  startHalfPeriod?: "first" | "second"
+  endHalfPeriod?: "first" | "second"
   reason: string
   status: LeaveRequestStatus
   approvedBy: string | null

@@ -30,6 +30,8 @@ router.get("/recent", authenticate, async (req, res) => {
     totalDays: r.totalDays,
     startHalf: r.startHalf ?? false,
     endHalf: r.endHalf ?? false,
+    startHalfPeriod: r.startHalfPeriod,
+    endHalfPeriod: r.endHalfPeriod,
     status: r.status,
     appliedAt: r.createdAt,
   }))
@@ -81,6 +83,8 @@ router.get("/", authenticate, async (req, res) => {
     totalDays: r.totalDays,
     startHalf: r.startHalf ?? false,
     endHalf: r.endHalf ?? false,
+    startHalfPeriod: r.startHalfPeriod,
+    endHalfPeriod: r.endHalfPeriod,
     status: r.status,
     reason: r.reason,
     appliedAt: r.createdAt,
@@ -162,7 +166,7 @@ router.patch("/:id/cancel", authenticate, async (req, res) => {
 // POST /api/leave-requests
 router.post("/", authenticate, async (req, res) => {
   const { uid, companyId } = req.user
-  const { leaveTypeId, startDate, endDate, reason, startHalf, endHalf } = req.body
+  const { leaveTypeId, startDate, endDate, reason, startHalf, endHalf, startHalfPeriod, endHalfPeriod } = req.body
 
   if (!leaveTypeId || !startDate || !endDate) {
     res.status(400).json({ error: "leaveTypeId, startDate, and endDate are required" })
@@ -201,6 +205,8 @@ router.post("/", authenticate, async (req, res) => {
     totalDays,
     startHalf: isStartHalf,
     endHalf: isEndHalf,
+    startHalfPeriod: isStartHalf ? (startHalfPeriod as "first" | "second" | undefined) : undefined,
+    endHalfPeriod: isEndHalf ? (endHalfPeriod as "first" | "second" | undefined) : undefined,
     reason: reason ?? "",
     status: "pending",
     approvedBy: null,
@@ -307,6 +313,8 @@ router.get("/team", authenticate, requireRole("manager", "admin"), async (req, r
       totalDays: r.totalDays,
       startHalf: r.startHalf ?? false,
       endHalf: r.endHalf ?? false,
+      startHalfPeriod: r.startHalfPeriod,
+      endHalfPeriod: r.endHalfPeriod,
       reason: r.reason,
       status: r.status,
       appliedAt: r.createdAt,
@@ -357,6 +365,10 @@ router.get("/team/calendar", authenticate, requireRole("manager", "admin"), asyn
       startDate: r.startDate,
       endDate: r.endDate,
       status: r.status,
+      startHalf: r.startHalf ?? false,
+      endHalf: r.endHalf ?? false,
+      startHalfPeriod: r.startHalfPeriod,
+      endHalfPeriod: r.endHalfPeriod,
     }
   })
 

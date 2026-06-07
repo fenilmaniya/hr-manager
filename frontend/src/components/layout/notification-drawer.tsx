@@ -56,7 +56,7 @@ export function NotificationDrawer({ open, onClose, userId }: { open: boolean; o
               <div className="flex items-start justify-between gap-3">
                 <p className={`text-sm leading-snug ${!n.isRead ? "font-semibold text-[#1a1814]" : "font-medium text-gray-700"}`}>{n.title}</p>
                 <span className="text-[11px] text-gray-400 shrink-0 mt-0.5">
-                  {formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}
+                  {n.createdAt ? formatDistanceToNow(new Date(n.createdAt), { addSuffix: true }) : ""}
                 </span>
               </div>
               {n.body && <p className="text-xs text-gray-500 leading-relaxed">{n.body}</p>}

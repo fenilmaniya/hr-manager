@@ -1,12 +1,14 @@
 import { useState } from "react"
 import { Calendar, dateFnsLocalizer, Views } from "react-big-calendar"
-import { format, parse, startOfWeek, getDay, addDays } from "date-fns"
+import { format, parse, startOfWeek, getDay, addDays, parseISO } from "date-fns"
 import { enUS } from "date-fns/locale/en-US"
 import "react-big-calendar/lib/css/react-big-calendar.css"
 import { useTeamCalendar } from "@/hooks/use-team-requests"
+import { useCompanySettings } from "@/hooks/use-admin"
 import Card from "@/components/ui/card"
 import Spinner from "@/components/ui/spinner"
 import CalendarLegend from "@/components/manager/calendar-legend"
+import SchedulerCalendar from "@/components/manager/scheduler-calendar"
 
 const localizer = dateFnsLocalizer({
   format,
@@ -16,7 +18,7 @@ const localizer = dateFnsLocalizer({
   locales: { "en-US": enUS },
 })
 
-type CalendarView = "month" | "week"
+type CalendarView = "month" | "week" | "day"
 
 interface CalendarEvent {
   id: string
@@ -45,6 +47,11 @@ export default function CalendarPage() {
   const leaves = data?.leaves ?? []
   const holidays = data?.holidays ?? []
 
+  const { data: companySettings } = useCompanySettings()
+  const workStartHour = companySettings?.workStartHour ?? 9
+  const workEndHour = companySettings?.workEndHour ?? 17
+  const timezone = companySettings?.timezone ?? "UTC"
+
   // Build holiday date set for dayPropGetter
   const holidayDates = new Set(holidays.map(h => h.date))
 
@@ -52,9 +59,11 @@ export default function CalendarPage() {
   const leaveEvents: CalendarEvent[] = leaves.map(leave => ({
     id: leave.id,
     title: `${leave.userName} · ${leave.leaveTypeName}`,
-    start: new Date(leave.startDate),
-    // react-big-calendar end is exclusive for all-day events, add 1 day
-    end: addDays(new Date(leave.endDate), 1),
+    start: parseISO(leave.startDate),
+    // react-big-calendar end is exclusive for all-day events, add 1 day.
+    // parseISO gives local midnight so addDays produces local midnight of the
+    // next day — preventing UTC+ timezones from leaking into the following day.
+    end: addDays(parseISO(leave.endDate), 1),
     allDay: true,
     resource: {
       avatarColor: leave.avatarColor,
@@ -69,8 +78,8 @@ export default function CalendarPage() {
   const holidayEvents: CalendarEvent[] = holidays.map(h => ({
     id: `holiday-${h.date}-${h.regionId}`,
     title: `🎉 ${h.name}`,
-    start: new Date(h.date),
-    end: new Date(h.date),
+    start: parseISO(h.date),
+    end: parseISO(h.date),
     allDay: true,
     resource: {
       avatarColor: "#F59E0B",
@@ -228,25 +237,53 @@ export default function CalendarPage() {
       <div className="flex gap-5">
         <div className="flex-1 min-w-0">
           <Card className="p-4">
+            <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1 mb-4 self-start w-fit">
+              {(["month", "week", "day"] as const).map(v => (
+                <button
+                  key={v}
+                  onClick={() => setView(v)}
+                  className={`px-3 py-1.5 rounded-md text-sm font-medium capitalize transition-colors ${
+                    view === v
+                      ? "bg-white shadow-sm text-gray-900"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+
             {isLoading ? (
               <div className="flex items-center justify-center py-16">
                 <Spinner size="lg" />
               </div>
-            ) : (
+            ) : view === "month" ? (
               <div style={{ height: 650 }}>
                 <Calendar<CalendarEvent>
                   localizer={localizer}
                   events={events}
                   date={date}
-                  view={view}
-                  views={[Views.MONTH, Views.WEEK]}
+                  view={Views.MONTH}
+                  views={[Views.MONTH]}
                   onNavigate={setDate}
-                  onView={(v) => setView(v as CalendarView)}
+                  onView={() => {}}
                   eventPropGetter={eventPropGetter}
                   dayPropGetter={dayPropGetter}
                   style={{ height: "100%" }}
                 />
               </div>
+            ) : (
+              <SchedulerCalendar
+                leaves={leaves}
+                holidays={holidays}
+                workStartHour={workStartHour}
+                workEndHour={workEndHour}
+                timezone={timezone}
+                view={view}
+                date={date}
+                onNavigate={setDate}
+                onView={setView}
+              />
             )}
           </Card>
         </div>

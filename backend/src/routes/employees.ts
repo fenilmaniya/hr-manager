@@ -2,8 +2,8 @@ import { Router } from "express"
 import { authenticate } from "../middleware/auth"
 import { requireRole } from "../middleware/require-role"
 import { getUsersForCompany, getManagersForCompany, createUser, updateUser, getTeamMembers } from "../db/users"
-import { getDepartmentsForCompany } from "../db/departments"
-import { getRegionsForCompany } from "../db/regions"
+import { getDepartmentsForCompany, createDepartment } from "../db/departments"
+import { getRegionsForCompany, createRegion } from "../db/regions"
 import { getLeaveTypesForCompany } from "../db/leave-types"
 import { initBalancesForUser } from "../db/leave-balances"
 import { adminAuth } from "../lib/firebase"
@@ -29,6 +29,46 @@ function generateTempPassword(): string {
            symbols[Math.floor(Math.random() * symbols.length)]
   for (let i = 0; i < 8; i++) pw += all[Math.floor(Math.random() * all.length)]
   return pw.split("").sort(() => Math.random() - 0.5).join("")
+}
+
+// Maps lowercase state/county/region names → country, for UK and India.
+// Used during CSV import to auto-populate the country field on new regions.
+const STATE_COUNTRY_MAP: Record<string, string> = {
+  // Indian states & union territories
+  "andhra pradesh": "India", "arunachal pradesh": "India", "assam": "India",
+  "bihar": "India", "chhattisgarh": "India", "goa": "India", "gujarat": "India",
+  "haryana": "India", "himachal pradesh": "India", "jharkhand": "India",
+  "karnataka": "India", "kerala": "India", "madhya pradesh": "India",
+  "maharashtra": "India", "manipur": "India", "meghalaya": "India",
+  "mizoram": "India", "nagaland": "India", "odisha": "India", "punjab": "India",
+  "rajasthan": "India", "sikkim": "India", "tamil nadu": "India",
+  "telangana": "India", "tripura": "India", "uttar pradesh": "India",
+  "uttarakhand": "India", "west bengal": "India", "delhi": "India",
+  "jammu and kashmir": "India", "ladakh": "India", "puducherry": "India",
+  "chandigarh": "India", "dadra and nagar haveli": "India", "daman and diu": "India",
+  "lakshadweep": "India", "andaman and nicobar islands": "India",
+  // UK nations & counties
+  "england": "United Kingdom", "scotland": "United Kingdom",
+  "wales": "United Kingdom", "northern ireland": "United Kingdom",
+  "london": "United Kingdom", "yorkshire": "United Kingdom",
+  "lancashire": "United Kingdom", "greater manchester": "United Kingdom",
+  "west midlands": "United Kingdom", "merseyside": "United Kingdom",
+  "kent": "United Kingdom", "essex": "United Kingdom", "hampshire": "United Kingdom",
+  "surrey": "United Kingdom", "berkshire": "United Kingdom",
+  "oxfordshire": "United Kingdom", "cambridgeshire": "United Kingdom",
+  "norfolk": "United Kingdom", "suffolk": "United Kingdom",
+  "devon": "United Kingdom", "cornwall": "United Kingdom", "dorset": "United Kingdom",
+  "somerset": "United Kingdom", "gloucestershire": "United Kingdom",
+  "wiltshire": "United Kingdom", "hertfordshire": "United Kingdom",
+  "bedfordshire": "United Kingdom", "buckinghamshire": "United Kingdom",
+  "northamptonshire": "United Kingdom", "leicestershire": "United Kingdom",
+  "nottinghamshire": "United Kingdom", "derbyshire": "United Kingdom",
+  "staffordshire": "United Kingdom", "warwickshire": "United Kingdom",
+  "worcestershire": "United Kingdom", "shropshire": "United Kingdom",
+  "cheshire": "United Kingdom", "durham": "United Kingdom",
+  "northumberland": "United Kingdom", "tyne and wear": "United Kingdom",
+  "cumbria": "United Kingdom", "lincolnshire": "United Kingdom",
+  "east sussex": "United Kingdom", "west sussex": "United Kingdom",
 }
 
 function parseCSV(buffer: Buffer): Record<string, string>[] {
@@ -91,28 +131,24 @@ router.get("/my-team", authenticate, requireRole("manager", "admin"), async (req
   res.json({ data })
 })
 
+const DEFAULT_PASSWORD = "password123!"
+
 router.post("/", authenticate, requireRole("admin"), async (req, res) => {
   const { companyId } = req.user
-  const { name, email, role = "employee", departmentId, managerId, regionId, password } = req.body
+  const { name, email, role = "employee", departmentId, managerId, regionId } = req.body
   if (!name || !email) { res.status(400).json({ error: "name and email are required" }); return }
 
   const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]
-
-  // Use admin-provided password, or generate a temporary one
-  const tempPassword: string = (typeof password === "string" && password.length >= 6)
-    ? password
-    : generateTempPassword()
 
   // Create (or reuse) the Firebase Auth account. The Auth UID becomes the Firestore doc id.
   let uid: string
   try {
     const existing = await adminAuth.getUserByEmail(email)
     uid = existing.uid
-    // Update the password for the existing account so the admin's value applies
-    await adminAuth.updateUser(uid, { password: tempPassword, displayName: name })
+    await adminAuth.updateUser(uid, { password: DEFAULT_PASSWORD, displayName: name })
   } catch {
     try {
-      const created = await adminAuth.createUser({ email, password: tempPassword, displayName: name })
+      const created = await adminAuth.createUser({ email, password: DEFAULT_PASSWORD, displayName: name })
       uid = created.uid
     } catch (err) {
       res.status(400).json({ error: (err as Error).message || "Failed to create auth account" })
@@ -120,7 +156,6 @@ router.post("/", authenticate, requireRole("admin"), async (req, res) => {
     }
   }
 
-  // Set custom claims so the user gets their role + company on first login
   await adminAuth.setCustomUserClaims(uid, { role, companyId })
 
   await createUser(companyId, uid, {
@@ -130,18 +165,11 @@ router.post("/", authenticate, requireRole("admin"), async (req, res) => {
     createdAt: new Date() as any,
   })
 
-  // Init balances for current year
   const leaveTypes = await getLeaveTypesForCompany(companyId)
   await initBalancesForUser(companyId, uid, leaveTypes, new Date().getFullYear())
-
-  // Register in email index so auth lookup works without collectionGroup query
   await setEmailIndex(email, companyId, uid)
 
-  res.status(201).json({
-    id: uid,
-    tempPassword,
-    message: "Employee added. Share the password below so they can sign in.",
-  })
+  res.status(201).json({ id: uid })
 })
 
 router.put("/:id", authenticate, requireRole("admin"), async (req, res) => {
@@ -207,67 +235,154 @@ router.post("/import-csv", authenticate, requireRole("admin"), upload.single("fi
     getUsersForCompany(companyId),
   ])
 
+  // Mutable lookup maps — updated in-loop as we auto-create resources
   const deptByName = new Map(departments.map(d => [d.name.toLowerCase(), d.id]))
   const mgrByEmail = new Map(managers.map(m => [m.email.toLowerCase(), m.id]))
   const regionByName = new Map(regions.map(r => [r.name.toLowerCase(), r.id]))
-  const existingEmails = new Set(existingUsers.map(u => u.email.toLowerCase()))
+  // email → full user record so we can detect auto-created stubs
+  const existingByEmail = new Map(existingUsers.map(u => [u.email.toLowerCase(), u]))
 
-  let imported = 0, skipped = 0
+  let imported = 0, updated = 0, skipped = 0
   const errors: { row: number; reason: string }[] = []
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]
     const email = (row.email || "").toLowerCase().trim()
-    const name = (row.name || "").trim()
+    const name  = (row.name  || "").trim()
 
     if (!email || !name) { errors.push({ row: i + 2, reason: "name and email are required" }); continue }
-    if (existingEmails.has(email)) { skipped++; continue }
 
-    const role = (row.role || "employee").toLowerCase()
-    const deptName = (row.department || "").toLowerCase()
-    const regionName = (row.region || "").toLowerCase()
-    const mgrEmail = (row.manager_email || "").toLowerCase()
+    const prior = existingByEmail.get(email)
+    const isStub = prior?.csvAutoCreated === true
+    // Skip users who are already fully imported (not just a manager stub)
+    if (prior && !isStub) { skipped++; continue }
 
-    const departmentId = deptName ? deptByName.get(deptName) ?? null : null
-    const managerId = mgrEmail ? mgrByEmail.get(mgrEmail) ?? null : null
-    const regionId = regionName ? regionByName.get(regionName) : undefined
+    const roleRaw     = (row.role         || "employee").toLowerCase()
+    const deptRaw     = (row.department   || "").trim()
+    const regionRaw   = (row.region       || "").trim()
+    const mgrEmailRaw = (row.manager_email || "").toLowerCase().trim()
+    const resolvedRole = (["employee","manager","admin"].includes(roleRaw) ? roleRaw : "employee") as "employee" | "manager" | "admin"
 
-    if (deptName && !departmentId) { errors.push({ row: i + 2, reason: `Department "${row.department}" not found` }); continue }
+    // ── Auto-create department if it doesn't exist ─────────────────────────
+    let departmentId: string | null = null
+    if (deptRaw) {
+      const key = deptRaw.toLowerCase()
+      if (deptByName.has(key)) {
+        departmentId = deptByName.get(key)!
+      } else {
+        const newId = await createDepartment(companyId, { companyId, name: deptRaw })
+        deptByName.set(key, newId)
+        departmentId = newId
+      }
+    }
 
-    const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]
-    const resolvedRole = ["employee","manager","admin"].includes(role) ? role : "employee"
-    const tempPassword = generateTempPassword()
+    // ── Auto-create region with state→country mapping if it doesn't exist ──
+    let regionId: string | undefined
+    if (regionRaw) {
+      const key = regionRaw.toLowerCase()
+      if (regionByName.has(key)) {
+        regionId = regionByName.get(key)
+      } else {
+        const country = STATE_COUNTRY_MAP[key]
+        const newId = await createRegion(companyId, {
+          companyId,
+          name: regionRaw,
+          ...(country ? { country } : {}),
+        })
+        regionByName.set(key, newId)
+        regionId = newId
+      }
+    }
 
-    // Create (or reuse) the Firebase Auth account — its UID becomes the Firestore doc id.
+    // ── Resolve manager; auto-create a stub if the email isn't in the system ─
+    let managerId: string | null = null
+    if (mgrEmailRaw) {
+      if (mgrByEmail.has(mgrEmailRaw)) {
+        managerId = mgrByEmail.get(mgrEmailRaw)!
+      } else {
+        // Auto-create a minimal manager record so the FK resolves now.
+        // The manager's own CSV row (same or future import) will fill in the rest.
+        const stubName  = mgrEmailRaw.split("@")[0]
+        const stubColor = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]
+
+        let mgrUid: string
+        try {
+          const existing = await adminAuth.getUserByEmail(mgrEmailRaw)
+          mgrUid = existing.uid
+        } catch {
+          const created = await adminAuth.createUser({ email: mgrEmailRaw, password: DEFAULT_PASSWORD, displayName: stubName })
+          mgrUid = created.uid
+        }
+        await adminAuth.setCustomUserClaims(mgrUid, { role: "manager", companyId })
+
+        if (!existingByEmail.has(mgrEmailRaw)) {
+          await createUser(companyId, mgrUid, {
+            companyId, email: mgrEmailRaw, displayName: stubName,
+            role: "manager", departmentId: null, managerId: null,
+            regionId: undefined, avatarColor: stubColor,
+            status: "active", createdAt: new Date() as any,
+            csvAutoCreated: true,
+          })
+          await setEmailIndex(mgrEmailRaw, companyId, mgrUid)
+          existingByEmail.set(mgrEmailRaw, {
+            id: mgrUid, companyId, email: mgrEmailRaw, displayName: stubName,
+            role: "manager", departmentId: null, managerId: null,
+            avatarColor: stubColor, status: "active",
+            createdAt: new Date() as any, csvAutoCreated: true,
+          })
+        }
+
+        mgrByEmail.set(mgrEmailRaw, mgrUid)
+        managerId = mgrUid
+      }
+    }
+
+    // ── Firebase Auth: reuse existing UID (covers both stubs and the case ──
+    //    where the person already has a Firebase account from another source)
+    const color = prior?.avatarColor ?? AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]
     let uid: string
-    try {
-      const existing = await adminAuth.getUserByEmail(email)
-      uid = existing.uid
-    } catch {
+
+    if (isStub && prior) {
+      uid = prior.id
+      await adminAuth.updateUser(uid, { displayName: name })
+    } else {
       try {
-        const created = await adminAuth.createUser({ email, password: tempPassword, displayName: name })
-        uid = created.uid
-      } catch (err) {
-        errors.push({ row: i + 2, reason: (err as Error).message || "Failed to create auth account" })
-        continue
+        const existing = await adminAuth.getUserByEmail(email)
+        uid = existing.uid
+      } catch {
+        try {
+          const created = await adminAuth.createUser({ email, password: DEFAULT_PASSWORD, displayName: name })
+          uid = created.uid
+        } catch (err) {
+          errors.push({ row: i + 2, reason: (err as Error).message || "Failed to create auth account" })
+          continue
+        }
       }
     }
     await adminAuth.setCustomUserClaims(uid, { role: resolvedRole, companyId })
 
+    // .set() overwrites the document — this clears csvAutoCreated automatically
     await createUser(companyId, uid, {
-      companyId, email, displayName: name,
-      role: resolvedRole as any,
+      companyId, email, displayName: name, role: resolvedRole,
       departmentId, managerId, regionId, avatarColor: color, status: "active",
-      createdAt: new Date() as any,
+      createdAt: prior?.createdAt ?? (new Date() as any),
     })
 
-    await initBalancesForUser(companyId, uid, leaveTypes, new Date().getFullYear())
-    await setEmailIndex(email, companyId, uid)
-    existingEmails.add(email)
-    imported++
+    if (!isStub) {
+      await initBalancesForUser(companyId, uid, leaveTypes, new Date().getFullYear())
+      await setEmailIndex(email, companyId, uid)
+    }
+
+    existingByEmail.set(email, {
+      id: uid, companyId, email, displayName: name, role: resolvedRole,
+      departmentId, managerId, regionId, avatarColor: color, status: "active",
+      createdAt: prior?.createdAt ?? (new Date() as any),
+    })
+
+    isStub ? updated++ : imported++
   }
 
-  res.json({ imported, skipped, errors })
+  res.json({ imported, updated, skipped, errors })
 })
 
 export default router

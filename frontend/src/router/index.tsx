@@ -19,6 +19,7 @@ import AdminLeaveRequestsPage from "@/pages/admin/admin-leave-requests-page"
 import AdminLeaveTypesPage from "@/pages/admin/admin-leave-types-page"
 import AdminRegionsPage from "@/pages/admin/admin-regions-page"
 import AdminDepartmentsPage from "@/pages/admin/admin-departments-page"
+import AdminSettingsPage from "@/pages/admin/admin-settings-page"
 import HolidaysPage from "@/pages/employee/holidays-page"
 
 export const router = createBrowserRouter([
@@ -71,6 +72,7 @@ export const router = createBrowserRouter([
           { path: "/admin/leave-types", element: <AdminLeaveTypesPage /> },
           { path: "/admin/departments", element: <AdminDepartmentsPage /> },
           { path: "/admin/regions", element: <AdminRegionsPage /> },
+          { path: "/admin/settings", element: <AdminSettingsPage /> },
         ],
       },
     ],

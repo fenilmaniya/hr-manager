@@ -30,7 +30,7 @@ export function useCreateEmployee() {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   return useMutation({
-    mutationFn: (data: Partial<EmployeeRow> & { name: string; email: string; password?: string }) => apiPost<{ id: string; message: string; tempPassword: string }>("/api/employees", data),
+    mutationFn: (data: Partial<EmployeeRow> & { name: string; email: string }) => apiPost<{ id: string }>("/api/employees", data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["employees", user?.companyId] }),
   })
 }
@@ -66,7 +66,7 @@ export function useImportCSV() {
         method: "POST", headers: { Authorization: `Bearer ${token}` }, body: formData,
       })
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Import failed") }
-      return res.json() as Promise<{ imported: number; skipped: number; errors: { row: number; reason: string }[] }>
+      return res.json() as Promise<{ imported: number; updated: number; skipped: number; errors: { row: number; reason: string }[] }>
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["employees", user?.companyId] }),
   })

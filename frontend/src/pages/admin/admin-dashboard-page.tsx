@@ -1,25 +1,38 @@
 import { useState } from "react"
-import { useAdminStats, useOrgCalendar, useRecentActivity, useDepartments } from "@/hooks/use-admin"
+import { useAdminStats, useOrgCalendar, useRecentActivity, useDepartments, useCompanySettings } from "@/hooks/use-admin"
 import StatCard from "@/components/ui/stat-card"
 import Card from "@/components/ui/card"
 import ActivityFeed from "@/components/admin/activity-feed"
 import MonthCalendar from "@/components/manager/month-calendar"
+import SchedulerCalendar from "@/components/manager/scheduler-calendar"
 import type { TeamLeave, RegionHoliday } from "@/hooks/use-team-requests"
+
+type CalView = "month" | "week" | "day"
 
 export default function AdminDashboardPage() {
   const now = new Date()
-  const year = now.getFullYear(), month = now.getMonth() + 1
   const [deptFilter, setDeptFilter] = useState("")
+  const [calView, setCalView] = useState<CalView>("month")
+  const [calDate, setCalDate] = useState<Date>(now)
+
+  const year = calDate.getFullYear()
+  const month = calDate.getMonth() + 1
 
   const { data: stats } = useAdminStats()
   const { data: calData } = useOrgCalendar(year, month, deptFilter || undefined)
   const { data: activityData, isLoading: actLoading } = useRecentActivity()
   const { data: departments = [] } = useDepartments()
+  const { data: companySettings } = useCompanySettings()
 
-  // Adapt OrgLeave to TeamLeave shape for MonthCalendar reuse
+  const workStartHour = companySettings?.workStartHour ?? 9
+  const workEndHour = companySettings?.workEndHour ?? 17
+  const timezone = companySettings?.timezone ?? "UTC"
+
   const leaves: TeamLeave[] = (calData?.leaves ?? []).map(l => ({
     id: l.id, userId: l.userId, userName: l.userName, avatarColor: l.avatarColor,
     leaveTypeName: l.leaveTypeName, startDate: l.startDate, endDate: l.endDate,
+    startHalf: l.startHalf, endHalf: l.endHalf,
+    startHalfPeriod: l.startHalfPeriod, endHalfPeriod: l.endHalfPeriod,
   }))
   const holidays: RegionHoliday[] = calData?.holidays ?? []
 
@@ -40,13 +53,47 @@ export default function AdminDashboardPage() {
         <Card className="lg:col-span-2">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-semibold text-gray-900">Org Calendar</h2>
-            <select value={deptFilter} onChange={e => setDeptFilter(e.target.value)}
-              className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]">
-              <option value="">All Departments</option>
-              {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
+            <div className="flex items-center gap-2">
+              {calView === "month" && (
+                <select value={deptFilter} onChange={e => setDeptFilter(e.target.value)}
+                  className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]">
+                  <option value="">All Departments</option>
+                  {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              )}
+              <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
+                {(["month", "week", "day"] as const).map(v => (
+                  <button
+                    key={v}
+                    onClick={() => setCalView(v)}
+                    className={`px-3 py-1.5 rounded-md text-sm font-medium capitalize transition-colors ${
+                      calView === v
+                        ? "bg-white shadow-sm text-gray-900"
+                        : "text-gray-600 hover:text-gray-900"
+                    }`}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
-          <MonthCalendar year={year} month={month} leaves={leaves} holidays={holidays} />
+
+          {calView === "month" ? (
+            <MonthCalendar year={year} month={month} leaves={leaves} holidays={holidays} />
+          ) : (
+            <SchedulerCalendar
+              leaves={leaves}
+              holidays={holidays}
+              workStartHour={workStartHour}
+              workEndHour={workEndHour}
+              timezone={timezone}
+              view={calView}
+              date={calDate}
+              onNavigate={setCalDate}
+              onView={setCalView}
+            />
+          )}
         </Card>
         <Card>
           <h2 className="font-semibold text-gray-900 mb-4">Recent Activity</h2>

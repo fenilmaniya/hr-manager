@@ -7,6 +7,7 @@ import { getDepartmentsForCompany } from "../db/departments"
 import { getRegionsForCompany } from "../db/regions"
 import { getHolidaysForRegions } from "../db/holidays"
 import { getLeaveTypesForCompany } from "../db/leave-types"
+import { getCompanySettings, updateCompanySettings } from "../db/company-settings"
 
 const router = Router()
 
@@ -63,6 +64,10 @@ router.get("/org-calendar", authenticate, requireRole("admin"), async (req, res)
       avatarColor: u?.avatarColor ?? "#6B7280", departmentId: u?.departmentId,
       leaveTypeName: typeMap.get(r.leaveTypeId)?.name ?? "Leave",
       startDate: r.startDate, endDate: r.endDate,
+      startHalf: r.startHalf ?? false,
+      endHalf: r.endHalf ?? false,
+      startHalfPeriod: r.startHalfPeriod,
+      endHalfPeriod: r.endHalfPeriod,
     }
   })
 
@@ -104,6 +109,36 @@ router.get("/activity", authenticate, requireRole("admin"), async (req, res) => 
   })
 
   res.json({ activities })
+})
+
+// GET /api/admin/settings — readable by managers + admins (needed by scheduler)
+router.get("/settings", authenticate, requireRole("manager", "admin"), async (req, res) => {
+  const settings = await getCompanySettings(req.user.companyId)
+  res.json(settings)
+})
+
+// PATCH /api/admin/settings — admin only
+router.patch("/settings", authenticate, requireRole("admin"), async (req, res) => {
+  const { workStartHour, workEndHour, timezone } = req.body
+  if (typeof workStartHour !== "number" || typeof workEndHour !== "number") {
+    res.status(400).json({ error: "workStartHour and workEndHour must be numbers" }); return
+  }
+  if (workEndHour < workStartHour + 4) {
+    res.status(400).json({ error: "Work day must be at least 4 hours long" }); return
+  }
+  if (timezone !== undefined) {
+    if (typeof timezone !== "string") {
+      res.status(400).json({ error: "timezone must be a string" }); return
+    }
+    try { new Intl.DateTimeFormat("en", { timeZone: timezone }) } catch {
+      res.status(400).json({ error: `Invalid timezone: ${timezone}` }); return
+    }
+  }
+  await updateCompanySettings(req.user.companyId, {
+    workStartHour, workEndHour,
+    ...(timezone !== undefined ? { timezone } : {}),
+  })
+  res.json({ success: true })
 })
 
 // GET /api/admin/leave-requests
@@ -158,7 +193,12 @@ router.get("/leave-requests", authenticate, requireRole("admin"), async (req, re
       leaveTypeId: r.leaveTypeId,
       leaveTypeName: typeMap.get(r.leaveTypeId)?.name ?? "Unknown",
       startDate: r.startDate, endDate: r.endDate,
-      totalDays: r.totalDays, reason: r.reason, status: r.status,
+      totalDays: r.totalDays,
+      startHalf: r.startHalf ?? false,
+      endHalf: r.endHalf ?? false,
+      startHalfPeriod: r.startHalfPeriod,
+      endHalfPeriod: r.endHalfPeriod,
+      reason: r.reason, status: r.status,
       managerComment: r.approverComment,
       appliedAt: r.createdAt, updatedAt: r.updatedAt,
       approvedBy: r.approvedBy, approvedByName: approver?.displayName ?? null,

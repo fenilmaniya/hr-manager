@@ -15,6 +15,8 @@ export interface TeamRequest {
   totalDays: number
   startHalf?: boolean
   endHalf?: boolean
+  startHalfPeriod?: "first" | "second"
+  endHalfPeriod?: "first" | "second"
   reason?: string
   status: "pending" | "approved" | "rejected" | "cancelled"
   appliedAt: unknown
@@ -38,6 +40,10 @@ export interface TeamLeave {
   startDate: string
   endDate: string
   status?: "approved" | "pending"
+  startHalf?: boolean
+  endHalf?: boolean
+  startHalfPeriod?: "first" | "second"
+  endHalfPeriod?: "first" | "second"
 }
 
 export interface RegionHoliday {
