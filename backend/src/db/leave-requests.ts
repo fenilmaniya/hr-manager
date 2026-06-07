@@ -46,8 +46,9 @@ export async function createLeaveRequest(
   companyId: string,
   data: Omit<FirestoreLeaveRequest, "id" | "createdAt" | "updatedAt">
 ): Promise<string> {
+  const clean = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined))
   const ref = await leaveRequestsCol(companyId).add({
-    ...data,
+    ...clean,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   })
